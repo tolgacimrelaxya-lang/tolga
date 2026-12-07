@@ -501,6 +501,46 @@
       position: relative;
     }
 
+    /* MÜLK DETAY KARTI */
+    .property-modal-card {
+      position: absolute;
+      z-index: 20;
+      width: min(260px, 84%);
+      background: linear-gradient(165deg, #1e293b, #0f172a);
+      border: 2px solid var(--accent);
+      border-radius: 16px;
+      padding: 14px 16px;
+      box-shadow: 0 18px 36px rgba(0, 0, 0, 0.75);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      text-align: left;
+    }
+
+    .property-modal-title {
+      font-size: 1rem;
+      font-weight: 900;
+      color: var(--accent);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      padding-bottom: 6px;
+    }
+
+    .property-modal-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+
+    .property-modal-hint {
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-align: center;
+      margin-top: 2px;
+    }
+
     .chance-circle-ring {
       width: min(270px, 66%);
       aspect-ratio: 1 / 1;
@@ -617,6 +657,12 @@
       border: 1.5px solid rgba(255, 255, 255, 0.28);
       box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35), 0 5px 10px rgba(0, 0, 0, 0.28);
       transform: translateZ(5px);
+      cursor: pointer;
+    }
+
+    .tile-3d.selected-prop {
+      outline: 2.5px solid var(--accent);
+      z-index: 5;
     }
 
     .deed-stripe {
@@ -804,8 +850,8 @@
         <div class="color-row" id="colorPicker"></div>
       </div>
 
-      <div class="bot-controls-row">
-        <span style="font-size:0.84rem; font-weight:700; color:#cbd5e1;">Test Botları (En fazla 6 oyuncu)</span>
+      <div class="bot-controls-row" id="lobbyBotControls">
+        <span style="font-size:0.84rem; font-weight:700; color:#cbd5e1;">Test Botları (En fazla 6 oyuncu • Sadece oda sahibi)</span>
         <div style="display:flex; gap:8px;">
           <button class="secondary-btn" id="addBotBtn" type="button">+ Bot Ekle</button>
           <button class="secondary-btn" id="removeLastBotBtn" type="button">- Son Botu Çıkar</button>
@@ -835,9 +881,26 @@
     </div>
 
     <div class="game-layout">
-      <div class="table-stage">
+      <div class="table-stage" id="tableStage">
         <div class="board-3d" id="board3d">
-          <div class="center-mat">
+          <div class="center-mat" id="centerMat">
+            <div class="property-modal-card hidden" id="propertyModalCard">
+              <div class="property-modal-title" id="propModalName">Mülk Adı</div>
+              <div class="property-modal-row">
+                <span>Sahibi:</span>
+                <strong id="propModalOwner">Boş</strong>
+              </div>
+              <div class="property-modal-row">
+                <span>Satın Alma Bedeli:</span>
+                <strong id="propModalPrice">₺0</strong>
+              </div>
+              <div class="property-modal-row">
+                <span>Kira Bedeli:</span>
+                <strong id="propModalRent">₺0</strong>
+              </div>
+              <div class="property-modal-hint">Kapatmak için mülke veya boş bir alana tıkla</div>
+            </div>
+
             <div class="mat-brand">MONOPOLİ 3D</div>
 
             <div class="dice-area">
@@ -860,7 +923,7 @@
       <aside class="side-panel">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
           <h3 style="font-size:1rem;">Masadaki Oyuncular</h3>
-          <div style="display:flex; gap:6px;">
+          <div id="inGameBotControls" style="display:flex; gap:6px;">
             <button class="secondary-btn" id="inGameAddBotBtn" type="button" style="padding:5px 8px; font-size:0.75rem;">+ Bot</button>
             <button class="secondary-btn" id="inGameRemoveBotBtn" type="button" style="padding:5px 8px; font-size:0.75rem;">- Bot</button>
           </div>
@@ -1005,6 +1068,12 @@
     let steppingPlayerId = null;
     let isRollingAnim = false;
     let myPrivateChanceMessage = null;
+    let inspectedTileIndex = null;
+    let viewingLobbyLocally = false;
+
+    function isHost() {
+      return Boolean(roomState && roomState.hostId === myClientId);
+    }
 
     function normalizeState(raw) {
       if (!raw) return null;
@@ -1219,8 +1288,9 @@
     }
 
     function addBotPlayer() {
+      if (roomState && !isHost()) return;
       ensureDraftRoom();
-      if (roomState.players.length >= 6) return;
+      if (!isHost() || roomState.players.length >= 6) return;
 
       const usedSyms = new Set(roomState.players.map((p) => p.symbol));
       const usedCols = new Set(roomState.players.map((p) => p.color));
@@ -1249,7 +1319,7 @@
     }
 
     function removeBotById(targetClientId = null) {
-      if (!roomState) return;
+      if (!roomState || !isHost()) return;
       const next = structuredClone(roomState);
       let idx = -1;
       if (targetClientId) {
@@ -1283,6 +1353,8 @@
         alert("Lütfen önce ismini yaz.");
         return;
       }
+
+      viewingLobbyLocally = false;
 
       if (mode === "create") {
         const startMoney = getStartingMoneyInput();
@@ -1369,7 +1441,8 @@
     }
 
     function startMatch() {
-      if (!roomState || roomState.players.length < 2) {
+      viewingLobbyLocally = false;
+      if (!roomState || !isHost() || roomState.players.length < 2) {
         alert("Başlamak için en az 2 oyuncu gerekli.");
         return;
       }
@@ -1604,18 +1677,55 @@
       }, 750);
     }
 
+    function togglePropertyInspect(index) {
+      if (!roomState) return;
+      const tile = roomState.tiles[index];
+      if (!tile || tile.type !== "property") {
+        inspectedTileIndex = null;
+        renderGame();
+        return;
+      }
+      inspectedTileIndex = inspectedTileIndex === index ? null : index;
+      renderGame();
+    }
+
+    function renderPropertyModal() {
+      const card = document.getElementById("propertyModalCard");
+      if (inspectedTileIndex === null || !roomState) {
+        card.classList.add("hidden");
+        return;
+      }
+      const tile = roomState.tiles[inspectedTileIndex];
+      if (!tile || tile.type !== "property") {
+        card.classList.add("hidden");
+        return;
+      }
+      const owner = tile.ownerId ? roomState.players.find((p) => p.clientId === tile.ownerId) : null;
+      document.getElementById("propModalName").textContent = tile.name;
+      const ownerEl = document.getElementById("propModalOwner");
+      ownerEl.textContent = owner ? owner.name : "Boş";
+      ownerEl.style.color = owner ? owner.color : "#94a3b8";
+      document.getElementById("propModalPrice").textContent = `₺${(tile.price ?? 0).toLocaleString("tr-TR")}`;
+      document.getElementById("propModalRent").textContent = `₺${(tile.rent ?? 0).toLocaleString("tr-TR")}`;
+      card.classList.remove("hidden");
+    }
+
     function renderAll() {
       renderLobbyPickers();
 
       const startMoneyVal = roomState?.startingMoney ?? getStartingMoneyInput();
       document.getElementById("previewMoneyLabel").textContent = "₺" + startMoneyVal.toLocaleString("tr-TR");
 
+      const canManageBots = !roomState || isHost();
       const hasBot = Boolean(roomState?.players.some((p) => p.isBot));
       const atMax = Boolean(roomState && roomState.players.length >= 6);
-      document.getElementById("addBotBtn").disabled = atMax;
-      document.getElementById("removeLastBotBtn").disabled = !hasBot;
-      document.getElementById("inGameAddBotBtn").disabled = atMax;
-      document.getElementById("inGameRemoveBotBtn").disabled = !hasBot;
+
+      document.getElementById("lobbyBotControls").classList.toggle("hidden", !canManageBots);
+      document.getElementById("inGameBotControls").classList.toggle("hidden", !canManageBots);
+      document.getElementById("addBotBtn").disabled = !canManageBots || atMax;
+      document.getElementById("removeLastBotBtn").disabled = !canManageBots || !hasBot;
+      document.getElementById("inGameAddBotBtn").disabled = !canManageBots || atMax;
+      document.getElementById("inGameRemoveBotBtn").disabled = !canManageBots || !hasBot;
 
       if (roomState) {
         document.getElementById("roomPreviewBox").classList.remove("hidden");
@@ -1632,7 +1742,7 @@
                   <span style="color:var(--muted); font-size:0.8rem;">(${sym.label} • ₺${p.money.toLocaleString("tr-TR")})</span>
                   ${p.isBot ? `<span class="bot-tag">BOT</span>` : ""}
                 </div>
-                ${p.isBot ? `<button class="btn-remove-bot" type="button" data-remove-bot="${p.clientId}">Çıkar</button>` : ""}
+                ${p.isBot && canManageBots ? `<button class="btn-remove-bot" type="button" data-remove-bot="${p.clientId}">Çıkar</button>` : ""}
               </div>
             `;
           })
@@ -1643,11 +1753,11 @@
         });
 
         const startBtn = document.getElementById("startMatchBtn");
-        startBtn.classList.toggle("hidden", roomState.hostId !== myClientId);
-        startBtn.disabled = roomState.players.length < 2;
+        startBtn.classList.toggle("hidden", !isHost());
+        startBtn.disabled = !isHost() || roomState.players.length < 2;
       }
 
-      if (roomState && roomState.started) {
+      if (roomState && roomState.started && !viewingLobbyLocally) {
         document.getElementById("lobbyScreen").classList.add("hidden");
         document.getElementById("gameScreen").classList.remove("hidden");
         renderGame();
@@ -1673,7 +1783,7 @@
         .join("");
 
       const board = document.getElementById("board3d");
-      const centerMat = board.querySelector(".center-mat");
+      const centerMat = document.getElementById("centerMat");
       board.innerHTML = "";
       board.appendChild(centerMat);
 
@@ -1730,10 +1840,15 @@
         const artSvg = ART_ICONS[artKey] || ART_ICONS.district;
 
         const cell = document.createElement("div");
-        cell.className = "tile-3d";
+        cell.className = "tile-3d" + (inspectedTileIndex === i ? " selected-prop" : "");
         cell.style.gridRow = r;
         cell.style.gridColumn = c;
         cell.style.background = tile.bg;
+
+        cell.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          togglePropertyInspect(i);
+        });
 
         if (tile.stripe) {
           const stripe = document.createElement("div");
@@ -1777,6 +1892,8 @@
         board.appendChild(cell);
       });
 
+      renderPropertyModal();
+
       document.getElementById("gamePlayersList").innerHTML = roomState.players
         .map((p, idx) => {
           const sym = getSymbolObj(p.symbol);
@@ -1815,6 +1932,15 @@
         .join("");
     }
 
+    document.addEventListener("click", (ev) => {
+      if (inspectedTileIndex === null) return;
+      const modal = document.getElementById("propertyModalCard");
+      if (modal && modal.contains(ev.target)) return;
+      if (ev.target.closest(".tile-3d")) return;
+      inspectedTileIndex = null;
+      renderGame();
+    });
+
     document.getElementById("startingMoneyInput").addEventListener("input", () => {
       syncSelfInRoom();
       renderAll();
@@ -1838,15 +1964,10 @@
     });
 
     document.getElementById("backToLobbyBtn").addEventListener("click", () => {
-      clearTimeout(botTimer);
-      clearTimeout(moveTimer);
-      steppingPlayerId = null;
-      isRollingAnim = false;
+      inspectedTileIndex = null;
       myPrivateChanceMessage = null;
-      if (!roomState) return;
-      const next = structuredClone(roomState);
-      next.started = false;
-      commitState(next, false);
+      viewingLobbyLocally = true;
+      renderAll();
     });
 
     document.getElementById("rollDiceBtn").addEventListener("click", handleHumanRoll);
